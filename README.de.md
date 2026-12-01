@@ -16,7 +16,7 @@ unterstützter ZTE-4G- und 5G-Router über deren lokale Web-API.
 Dieses Repository basiert auf dem
 [ursprünglichen Projekt von rosenrot00](https://github.com/rosenrot00/ha-zte-ng-router).
 
-[English documentation](./README.md)
+[English](README.md) · [Deutsch](README.de.md)
 
 ## Inhalt
 
