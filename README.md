@@ -13,7 +13,7 @@ A Home Assistant custom integration for monitoring and controlling supported ZTE
 This repository is derived from the
 [original project by rosenrot00](https://github.com/rosenrot00/ha-zte-ng-router).
 
-[Deutsche Dokumentation](./README.de.md)
+[English](README.md) · [Deutsch](README.de.md)
 
 ## Contents
 
