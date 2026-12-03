@@ -2071,7 +2071,10 @@ class ZteRouterApi:
         z_mode_override: str | None = None,
     ) -> bool:
         """Execute an action while the shared router request lock is held."""
-        res = await self.async_call_ubus(call, z_mode_override=z_mode_override)
+        # Never replay a write after an ambiguous reset (#39).
+        res = await self.async_call_ubus(
+            call, z_mode_override=z_mode_override, retry_on_connreset_104=False
+        )
         if not res.get("success"):
             err = res.get("error") or {}
             _LOGGER.warning(

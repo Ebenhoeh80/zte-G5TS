@@ -1979,6 +1979,27 @@ class ActionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(api_module.__name__, level="INFO"):
             await router.async_update_all()
 
+    async def test_write_action_is_not_resent_after_connection_reset(self):
+        router = logged_in_router()
+        install_login(router)
+        router._session.post.side_effect = [
+            ConnectionResetError(104, "reset"),
+            FakeResponse(payload=[{"id": 2, "result": [0, {"result": "success"}]}]),
+        ]
+        self.assertFalse(
+            await router.async_execute_action_def({"service": "s", "method": "restart"})
+        )
+        self.assertEqual(router._session.post.call_count, 1)
+
+        router = logged_in_router()
+        install_login(router)
+        router._session.post.side_effect = [
+            ConnectionResetError(104, "reset"),
+            FakeResponse(payload=[{"id": 2, "result": [0, {"ok": 1}]}]),
+        ]
+        self.assertTrue((await router.async_call_ubus({"service": "s", "method": "m"}))["success"])
+        self.assertEqual(router._session.post.call_count, 2)
+
 
 class NetworkClientTests(unittest.IsolatedAsyncioTestCase):
     def test_normalize_client_mac(self):
