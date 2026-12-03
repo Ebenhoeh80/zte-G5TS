@@ -1887,6 +1887,21 @@ class ZteRouterApi:
         )
     )
     _OPTIONAL_CORE_NONZERO_UBUS_STATUS = {1, 2, 3, 4, 5, 8}
+    # ubus status 6 is seen on the optional uci reads below. Its meaning is not
+    # documented in this repo, so it is only accepted for these exact calls.
+    _OPTIONAL_CORE_UBUS_STATUS_6_KEYS: frozenset[tuple[str, str, tuple[tuple[str, Any], ...]]] = (
+        frozenset(
+            {
+                (
+                    "uci",
+                    "get",
+                    (("config", "zwrt_common_info"), ("section", "common_config")),
+                ),
+                ("uci", "get", (("config", "wireless"), ("section", "main_2g"))),
+                ("uci", "get", (("config", "wireless"), ("section", "main_5g"))),
+            }
+        )
+    )
 
     @classmethod
     def _batch_failure_key(
@@ -1921,12 +1936,13 @@ class ZteRouterApi:
         if isinstance(error.get("status"), int) or isinstance(error.get("code"), int):
             return False
         ubus_status = error.get("ubus_status")
+        key = cls._batch_failure_key(call)
         if (
             isinstance(ubus_status, int)
             and ubus_status not in cls._OPTIONAL_CORE_NONZERO_UBUS_STATUS
+            and not (ubus_status == 6 and key in cls._OPTIONAL_CORE_UBUS_STATUS_6_KEYS)
         ):
             return False
-        key = cls._batch_failure_key(call)
         return key in cls._OPTIONAL_CORE_BATCH_FAILURES if key is not None else False
 
     def _log_batch_failures(

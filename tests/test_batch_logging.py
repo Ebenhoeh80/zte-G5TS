@@ -73,6 +73,36 @@ def test_optional_core_nonzero_result_is_info_once(caplog):
     assert "zwrt_led.get_ODU_switch_state (ubus 4)" in infos[0].getMessage()
 
 
+def test_optional_uci_status_6_is_info(caplog):
+    calls = [_call("uci", "get", {"config": "wireless", "section": "main_2g"})]
+    results = [
+        {"success": False, "data": None, "error": {"message": "nonzero_result", "ubus_status": 6}}
+    ]
+
+    with caplog.at_level(logging.DEBUG, logger="zte_batch_logging_test_api"):
+        api()._log_batch_failures("core", calls, results)
+
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    infos = [r for r in caplog.records if r.levelno == logging.INFO]
+    assert not warnings
+    assert len(infos) == 1
+    assert "uci.get (ubus 6)" in infos[0].getMessage()
+
+
+def test_status_6_for_unlisted_optional_key_stays_warning(caplog):
+    calls = [_call("zwrt_led", "get_ODU_switch_state", {})]
+    results = [
+        {"success": False, "data": None, "error": {"message": "nonzero_result", "ubus_status": 6}}
+    ]
+
+    with caplog.at_level(logging.DEBUG, logger="zte_batch_logging_test_api"):
+        api()._log_batch_failures("core", calls, results)
+
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1
+    assert "ubus 6" in warnings[0].getMessage()
+
+
 def test_non_optional_core_failure_stays_warning(caplog):
     calls = [_call("zte_nwinfo_api", "nwinfo_get_netinfo")]
     results = [{"success": False, "data": None, "error": {"message": "nonzero_result"}}]
