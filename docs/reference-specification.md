@@ -37,7 +37,7 @@
 - **Confidence.** **High**: visible in code or tests, or reproduced in a run. **Medium**: consistent across code and documentation, but not verified on hardware. **Low**: inferred, or present in one non-authoritative source only.
 - **`(unbelegt)`** means no repository source establishes the point. **Lücke** marks a known gap.
 - **Placeholders.** Router address `<router>`, password `<password>`, session token `<ubus_rpc_session>`. The specification contains no IP addresses, MAC addresses, serial numbers, cookies or session data.
-- **Review run.** The test suite, Ruff, the format check and Mypy strict were executed on the baseline in a temporary environment outside the repository (Section 9). A probe script outside the repository reproduced three login and write paths with a mocked transport (Section 7, finding S-1, S-3, S-4). No live router or Home Assistant instance was used.
+- **Review run.** The test suite, Ruff, the format check and Mypy strict were executed on the baseline in a temporary environment outside the repository (Section 9). A probe script outside the repository reproduced three login and write paths with a mocked transport (probe script, mocked transport, not a device test; Section 7, findings S-1 / issue #37, S-3 / issue #39, S-4 / issue #38). No live router or Home Assistant instance was used.
 
 ## 1. Executive summary
 
@@ -70,9 +70,9 @@
 
 **Key findings** (details in Sections 7 and 14).
 
-1. **Login hang after TCP reset (S-1, P1).** A TCP reset (errno 104) during the login sequence makes the login wait forever on a lock that the same task already holds. Reproduced with a mocked transport [RUN]. No timeout exists in the integration for this case.
-2. **Transport failure reported as authentication failure (S-4, P1).** A timeout during `web_login` is raised as `ZteAuthError`. This triggers the reauth flow and the `invalid_auth` error in the config flow [RUN].
-3. **Write actions are replayed after a TCP reset (S-3, P1).** The restart write was sent twice after reset 104 [RUN]. The LED, Wi-Fi, mobile-data and cell-lock writes use the same code path (zte_api.py:2050), so they are affected by the same code, although they were not run separately. SMS and firmware writes do not have this behavior.
+1. **Login hang after TCP reset (S-1, P1, issue #37).** A TCP reset (errno 104) during the login sequence makes the login wait forever on a lock that the same task already holds. Reproduced with a mocked transport [RUN] (probe script, not a device test). No timeout exists in the integration for this case.
+2. **Transport failure reported as authentication failure (S-4, P1, issue #38).** A timeout during `web_login` is raised as `ZteAuthError`. This triggers the reauth flow and the `invalid_auth` error in the config flow [RUN] (probe script, not a device test).
+3. **Write actions are replayed after a TCP reset (S-3, P1, issue #39).** In the probe script the restart write was sent twice after reset 104 [RUN] (probe script, not a device test). The LED, Wi-Fi, mobile-data and cell-lock writes use the same code path (zte_api.py:2050), so they are affected by the same code, although they were not run separately. SMS and firmware writes do not have this behavior.
 4. **Issue #34 (open, P1, bug).** A status-6 reply to an optional `uci.get` is logged as WARNING on every poll. The classification cause is confirmed in code. The meaning of status 6 is not documented (Section 4, RE-6).
 5. **Password held in two places (S-2, P2).** The password can be stored in `entry.data` and in `entry.options`.
 6. **Structure (P3).** `zte_api.py` is one module of 2,929 lines. Several classes still carry the upstream prefix `ZteNg` (for example `ZteNgRouterConfigEntry`, `ZteNgRouterSensor`).
@@ -176,8 +176,9 @@ sequenceDiagram
     A->>R: POST batch monthly (3 calls)
     A->>R: POST batch firmware and GNSS (2 calls, Z-Mode 0)
     A->>R: POST batch SMS (2 calls, Z-Mode 0)
+    A->>R: POST batch network clients (optional, Z-Mode 0)
     R-->>A: per-call results
-    A->>A: log classified failures, normalise, release lock
+    A->>A: log classified failures (core, monthly, sms), normalise, release lock
     A-->>C: dict, or UpdateFailed, or ConfigEntryAuthFailed
 ```
 
@@ -200,7 +201,7 @@ sequenceDiagram
         A->>R: POST call (write, replay)
     end
     R-->>A: result [0, payload]
-    A-->>E: True, or False leads to HomeAssistantError
+    A-->>E: True, or False (switch raises HomeAssistantError, button logs WARNING)
 ```
 
 **D. GoForm fallback decision.**
@@ -220,6 +221,7 @@ sequenceDiagram
         R-->>A: error
         A-->>A: raise, no GoForm attempt
     end
+    Note over A: TCP reset 104 on web_login_info hangs in the login (S-1, issue #37), not shown
 ```
 
 **E. SMS send.**
@@ -234,6 +236,7 @@ sequenceDiagram
     A->>A: build payload, encrypt if profile is aes_gcm
     A->>R: POST zwrt_wms zte_libwms_send_sms (no retry on 104)
     R-->>A: accepted or error
+    Note over A: -32002 on send: re-login, rebuild payload, send once more
     loop up to 20 times, 1 s apart
         A->>R: POST zwrt_wms_get_cmd_status (sms_cmd 4)
         R-->>A: result 3 success, 2 failure, other pending
@@ -311,14 +314,16 @@ The comparison is useful for the #34 fix design (Section 14). It is not evidence
 | --- | --- | --- | --- |
 | JSON-RPC error `-32002` | `error.code` | Original error object | Access denied. Re-login and one retry, unless the call disables it (zte_api.py:1627-1659). |
 | JSON-RPC error `-32601` (method not found) | `error.code` | Original error object | On `web_login_info` only: unsupported protocol, GoForm fallback (zte_api.py:780-785) |
-| Other JSON-RPC error codes | `error.code` | Original error object | Warning, or INFO for optional core calls (zte_api.py:1670-1676, 1962) |
-| ubus status not 0 | `result[0] != 0` | `{"message": "ubus_result_failure", "result": [...]}` for single calls; `{"message": "nonzero_result", "ubus_status": n}` in batches | Warning, or INFO for optional core calls (zte_api.py:1686-1690, 1864-1867) |
+| Other JSON-RPC error codes | `error.code` | Original error object | WARNING (zte_api.py:1670-1676). Never optional: `_is_optional_batch_failure` returns False for any integer `code` (zte_api.py:1921-1922). |
+| ubus status not 0 | `result[0] != 0` | `{"message": "ubus_result_failure", "result": [...]}` for single calls; `{"message": "nonzero_result", "ubus_status": n}` in batches (`ubus_status` only if `result[0]` is an integer) | Single call: the generic path logs nothing (zte_api.py:1686-1690); the action wrapper logs WARNING (zte_api.py:2051-2058). Batch: a `core` call on the allowlist with status in `{1, 2, 3, 4, 5, 8}` is INFO once until the session is marked stale; all other cases are WARNING (zte_api.py:1864-1867, 1924-1930, 1962-1983). |
 | HTTP status 404, 405 or 501 on `web_login_info` | `raise_for_status` | `{"kind": "transport", "status": n}` | Unsupported protocol, GoForm fallback (zte_api.py:785) |
 | Other HTTP status | `raise_for_status` | `{"kind": "transport", "status": n}` | Transport failure; session marked stale |
 | Timeout, connection error, TLS error | aiohttp exception | `{"kind": "transport", "message": ..., "exception": ...}` | Transport failure; session marked stale |
 | TCP reset, errno 104, in the exception chain | `_is_conn_reset_104` | Handled before the generic path | One re-login and one retry (zte_api.py:1556-1582, 1789-1814) |
-| Non-JSON or wrong shape | `json` or list check | `{"message": "invalid_json"}` or `"invalid_response_shape"` | Session marked stale; no retry |
-| Login rejected (`web_login`) | Any failed `web_login` result | Raised as `ZteAuthError` | Reauth, or `invalid_auth` in the config flow (see S-4) |
+| Non-JSON body | JSON parse inside the request `try` block (zte_api.py:1543, 1757) | `{"kind": "transport", "message": "router returned invalid JSON"}` | Handled as a transport failure: session marked stale; no retry |
+| Empty or non-list JSON | List check (zte_api.py:1599-1602, 1835-1841) | `{"message": "invalid_json"}` | Session marked stale; no retry |
+| First item not an object (single call) | zte_api.py:1605-1612 | `{"message": "invalid_response_shape"}` | Session marked stale; no retry. In batches, non-object items are skipped (zte_api.py:1847-1848). |
+| Login rejected (`web_login`) | Any failed `web_login` result, including transport errors and HTTP errors (zte_api.py:811-814) | Raised as `ZteAuthError` | Reauth, or `invalid_auth` in the config flow (see S-4, issue #38) |
 | GoForm login result not `"0"` | `result` field | Raised as `ZteAuthError` | Same as above |
 | GoForm HTML instead of JSON | `content_type` check (raise mode) | `RouterResponseError` | Surfaced as an error message |
 
@@ -330,26 +335,26 @@ The comparison is useful for the #34 fix design (Section 14). It is not evidence
 | --- | --- | --- |
 | `0` | Success | Success (zte_api.py:1681) |
 | `1`, `2`, `3`, `4`, `5`, `8` | (unbelegt) | Optional core calls on the allowlist are logged once at INFO. Test evidence: status 4 (test_batch_logging.py:44-55). Status 1, 2, 3, 5 and 8 are in the set but not tested as optional. |
-| `6` | (unbelegt) | Not on the allowlist. Logged as WARNING every poll, even for listed keys. Issue #34. |
+| `6` | (unbelegt) | Not in the status set `{1, 2, 3, 4, 5, 8}`, so logged as WARNING on every poll, also for allowlisted keys (zte_api.py:1924-1928). Issue #34. PR #35 (open) adds status 6 only for the three `uci.get` calls. |
 | `99` | (unbelegt) | Test value for an unknown status; not optional (test_api_coverage.py:1611) |
 
-**JSON-RPC error codes known to the repository.** `-32002` (access denied, session expired or missing), `-32601` (method not found, standard JSON-RPC). The upstream integration also uses `-32000` as an unsupported signal `[CMP]`. The meaning of `-32002` is taken from the repository behavior and is not defined in a router document `(unbelegt)`.
+**JSON-RPC error codes known to the repository.** `-32002` (access denied, session expired or missing), `-32601` (method not found, standard JSON-RPC). The upstream integration also uses `-32000` as an unsupported signal `[CMP]`. The meaning of `-32002` is taken from the repository behavior and is not defined in a router document `(unbelegt)`. The exception classes `UnsupportedLoginProtocol`, `RouterResponseError` and `ZteAuthError` all derive from `RuntimeError` (zte_api.py:24-32).
 
 ### 3.3 Retry, re-login and session handling
 
 | Situation | Behavior | Maximum retries | Source |
 | --- | --- | --- | --- |
-| `-32002` on a normal read or write | Mark session stale, force re-login under `_auth_lock`, retry the same call once without further access-denied retries | 1 | zte_api.py:1627-1659 |
-| `-32002` in a batch | Detected per item; the whole batch is re-logged and resent once | 1 | zte_api.py:1759-1780 |
+| `-32002` on a normal read or write | Mark session stale, force re-login under `_auth_lock`, retry the same call once without further access-denied retries (the 104 flag is passed on). If the re-login fails, a transport error is returned and nothing is retried | 1 | zte_api.py:1627-1659 |
+| `-32002` in a batch | Detected per item, only when `retry_on_access_denied=True`. Re-login, then the whole batch is resent once. A failed re-login turns every call into a transport error | 1 | zte_api.py:1759-1790 (re-login failure: 1781-1786) |
 | `-32002` on login calls | No retry (`retry_on_access_denied=False`), error is reported | 0 | zte_api.py:777-779, 808-810 |
 | `-32002` on a SMS send | Re-login and rebuild the payload once. Ciphertext is not replayed, because the key changes on login. | 1 | zte_api.py:2894-2899 |
-| TCP reset 104 on a read or batch | Mark stale, force re-login, retry once with the reset-retry flag off | 1 | zte_api.py:1556-1582, 1789-1814 |
+| TCP reset 104 on a read or batch | Mark stale, force re-login, retry once with the reset-retry flag off. A failed re-login returns a transport error without retry | 1 | zte_api.py:1556-1582, 1789-1814 |
 | TCP reset 104 on a **write action** | Same as above (`retry_on_connreset_104` defaults to True in `_async_execute_ubus_action_locked`) | 1 | zte_api.py:2050, 1556-1582 (see S-3) |
 | TCP reset 104 on SMS send | No retry | 0 | zte_api.py:2891 |
 | TCP reset 104 on firmware commands | No retry | 0 | zte_api.py:2169 |
-| TCP reset 104 during login | Force re-login from inside the login that holds `_auth_lock`. Deadlock (S-1). | Not applicable, never returns | zte_api.py:1556-1562 with 828-918 |
+| TCP reset 104 during login (`web_login_info`, `web_login`, and `web_crt_get` or `web_http_enstr_set` inside the login) | Force re-login from inside the login that holds `_auth_lock`. The task waits for a lock it already holds: deadlock (S-1, issue #37). | Not applicable, never returns | zte_api.py:1556-1562 with 828-918 |
 | Other transport error | Mark session stale. No retry in this call. Next poll logs in again. | 0 | zte_api.py:1587-1597 |
-| Invalid JSON or wrong shape | Mark session stale, return error | 0 | zte_api.py:1599-1607 |
+| Invalid JSON or wrong shape (empty or non-list body, non-object item) | Mark session stale, return error (error kind: see 3.2) | 0 | zte_api.py:1599-1607, 1835-1841 |
 | Session expiry between polls | Detected by `-32002` or transport error on the next call | see above | `[DOC]` README "Requirements" (single active WebUI session) |
 | Browser login during HA operation | `invalidate_session()` drops the session and the GoForm cookie jar | n/a | zte_api.py:1985-2003 |
 | Pause polling | Pause switch calls `invalidate_session()` on resume and requests refresh | n/a | switch.py:402-408 |
@@ -364,8 +369,8 @@ The comparison is useful for the #34 fix design (Section 14). It is not evidence
 - A batch has one session. Login is triggered only if the session is missing (zte_api.py:1709-1711).
 - Per-call errors do not abort the batch. Each call has its own result (zte_api.py:1844-1869).
 - Batches with `retry_on_access_denied=True` resend the complete batch once after re-login.
-- Batch names used for logs: `core`, `monthly`, `firmware_gnss`, `sms`, `fast` (no name), `network_clients`.
-- `_log_batch_failures` names each failed call as `service.method (failure)` and separates required failures (WARNING) from optional ones (INFO once per session per key) (zte_api.py:1932-1983).
+- Batch names (`batch_name`, shown in debug logs): `core`, `monthly`, `firmware_gnss`, `sms`, `network_clients`. The fast batch has no name.
+- `_log_batch_failures` names each failed call as `service.method (failure)` and separates required failures (WARNING) from optional ones (INFO once per key until the session is marked stale) (zte_api.py:1932-1983). Optional classification applies only to the `core` batch. The method is called only for the `core`, `monthly` and `sms` batches (zte_api.py:2553-2555); failures in `firmware_gnss`, `network_clients` and `fast` are not logged through it.
 
 ### 3.5 UBUS endpoint catalogue
 
@@ -375,10 +380,10 @@ All calls use the batch and retry rules of Sections 3.3 and 3.4 unless noted. "Z
 
 | Method | Purpose | Request | Response fields used | Errors and retry |
 | --- | --- | --- | --- | --- |
-| `zwrt_web.web_login_info` | Get the challenge salt | `{}`, Z-Mode 0 | `zte_web_sault` (alias `salt`) | `-32601`, HTTP 404/405/501, or missing salt: `UnsupportedLoginProtocol`, GoForm fallback. Other errors: `RuntimeError`. Retry on 104 is enabled, which causes the deadlock (S-1). |
-| `zwrt_web.web_login` | Authenticate | `{"password": <hash>}`, Z-Mode 0, no access-denied retry | `ubus_rpc_session` | Any failure: `ZteAuthError` (S-4). Missing session: `RuntimeError`. |
+| `zwrt_web.web_login_info` | Get the challenge salt | `{}`, Z-Mode 0 | `zte_web_sault` (alias `salt`) | `-32601`, HTTP 404/405/501, or missing salt: `UnsupportedLoginProtocol`, GoForm fallback. Other errors: `RuntimeError`. Retry on 104 is enabled (no flag passed), which causes the deadlock (S-1, issue #37). A non-object response: `UnsupportedLoginProtocol`. |
+| `zwrt_web.web_login` | Authenticate | `{"password": <hash>}`, Z-Mode 0, no access-denied retry | `ubus_rpc_session` | Any failed result, including transport errors: `ZteAuthError` (S-4, issue #38). Missing `ubus_rpc_session`: `RuntimeError`. Retry on 104 is enabled, which causes the deadlock (S-1). |
 | `zwrt_web.web_crt_get` | Get the router's RSA key | `{}`, Z-Mode 0, no access-denied retry | `result` or `crt` (PEM or bare key) | Missing key: encryption is skipped, debug log only |
-| `zwrt_web.web_http_enstr_set` | Register the per-session AES key, encrypted with RSA | `{"web_enstr": base64(RSA-PKCS1v1.5(hex key))}`, no access-denied retry | `result` (`failure`, `fail`, `false` mean rejected) | Rejected: warning, login stays valid, SMS encryption unavailable |
+| `zwrt_web.web_http_enstr_set` | Register the per-session AES key, encrypted with RSA | `{"web_enstr": base64(RSA-PKCS1v1.5(hex key))}`, Z-Mode 1 (session from `web_login`), no access-denied retry | `result` (`failure`, `fail`, `false` mean rejected) | Rejected: warning, login stays valid, SMS encryption unavailable. Exceptions in this step: DEBUG log, login stays valid (zte_api.py:914-918) |
 
 Password hash: `SHA256_HEX_UPPER(SHA256_HEX_UPPER(password) + salt)` (zte_api.py:796-798, `sha256()` at 341-345).
 
@@ -420,7 +425,7 @@ Failures of these calls leave the limit values unknown, and do not affect other 
 | `zwrt_wms.zte_libwms_get_sms_data` | `{"page": 0, "data_per_page": 500, "mem_store": 1, "tags": 10, "order_by": "order by id desc"}` | `messages[]` with `id`, `number`, `date`, `tag`, `mem_store`, `content` | SMS batch (zte_api.py:2499-2508) |
 | `zwrt_wms.zwrt_wms_get_wms_capacity` | `{}` | `sms_nv_total`, `sms_sim_total`, `sms_nv_rev_total`, `sms_nv_send_total`, `sms_nv_draftbox_total`, `sms_sim_rev_total`, `sms_dev_unread_num`, `sms_sim_unread_num` | SMS batch |
 
-All SMS reads require Z-Mode 0 (RE-3).
+All SMS reads require Z-Mode 0 (RE-3). The firmware and GNSS batch uses Z-Mode 0 without access-denied retry (zte_api.py:2532-2534). The SMS batch uses Z-Mode 0 with the default retry (zte_api.py:2547-2551).
 
 #### 3.5.5 Client snapshot (opt-in, Z-Mode 0, no access-denied retry)
 
@@ -438,18 +443,18 @@ A partial snapshot is accepted only for presence, never for absence (DD-8).
 | --- | --- | --- | --- | --- | --- |
 | `zwrt_mc.device.manager.device_reboot` | Restart the router | `{"moduleName": "web"}` | `result` (failure words mean rejected) | Yes (defect) | Button "Restart" |
 | `zwrt_led.set_ODU_switch_state` | LED on or off | `{"switch": "1" or "0", "offtime": "15"}` (current `offtime` is preserved) | `result` | Yes | Switch "LED" |
-| `zwrt_wlan.set` | Wi-Fi master | `{"zte_mbb": {"wifi_onoff": "1" or "0", "lbd": "1", "mlo": "0"}}` (lbd and mlo are kept from current values) | `result` | Yes | Switch "WiFi" |
+| `zwrt_wlan.set` | Wi-Fi master | On: `{"zte_mbb": {"wifi_onoff": "1", "lbd": ..., "mlo": ...}}`, with lbd and mlo from current values (defaults `1` and `0`, switch.py:307-325). Off: `{"zte_mbb": {"wifi_onoff": "0"}}` only (switch.py:79-83) | `result` | Yes | Switch "WiFi" |
 | `zwrt_wlan.set` | 2.4 GHz or 5 GHz band | `{"main_2g" or "main_5g": {"disabled": "0" or "1", "isTest": false, "qrImageShow": ..., "wifiSyncparasFlag": ...}, "source_module": "web"}` | `result` | Yes | Switches "WiFi 2 GHz" and "WiFi 5 GHz" |
 | `zwrt_data.set_wwaniface` | Mobile data | `{"source_module": "web", "cid": 1, "enable": 1 or 0}` | `result` | Yes | Switch "Mobile Data" |
 | `zte_nwinfo_api.nwinfo_lock_lte_cell` | Lock LTE cell (unlock with `0,0`) | `{"lock_lte_pci": str, "lock_lte_earfcn": str}` | `result` | Yes | Switch "Cell Lock 4G" |
 | `zte_nwinfo_api.nwinfo_lock_nr_cell` | Lock NR cell (unlock with `0,0,0`) | `{"lock_nr_pci": str, "lock_nr_earfcn": str, "lock_nr_cell_band": str}` | `result` | Yes | Switch "Cell Lock 5G" |
 | `zwrt_wms.zte_libwms_send_sms` | Send SMS | `{"number", "sms_time", "message_body", "id": "0", "encode_type"}`, number and body encrypted if the profile is `aes_gcm` | Then status polling | **No** | Button "Send SMS" |
 | `zwrt_wms.zwrt_wms_get_cmd_status` | Poll SMS send status | `{"sms_cmd": 4}`, Z-Mode 0 | `sms_cmd_status_result`: `3` success, `2` failure, other pending. Up to 20 polls, 1 s apart. | Read | (part of Send SMS) |
-| `zwrt_zte_dm.check_new_version` | Check for a new version only | `{}` | `result` in `0`, `success`, `true` | **No** | Button "Check Firmware Update" |
-| `zwrt_zte_dm.confirm_download` | Approve download (only when a version is available and the state is idle) | `{}` | `result` | **No** | Via start button |
-| `zwrt_fota_res.start_update` | Install a downloaded package (only when `download_completed`) | `{"moduleName": "zte_web"}` | `result` | **No** | Via start button |
+| `zwrt_zte_dm.check_new_version` | Check for a new version only | `{}` | `result` in `0`, `success`, `true`; without a `result` field the call counts as success (zte_api.py:2177-2179) | **No** | Button "Check Firmware Update" |
+| `zwrt_zte_dm.confirm_download` | Approve download (only when `new_version_state` is `1` or a `version_has_new_*` value, and `current_upgrade_state` is empty, `idle`, `fota_idle` or `upgrade_pack_redownload`, zte_api.py:2158-2164) | `{}` | `result` | **No** | Via start button |
+| `zwrt_fota_res.api` / `start_update` | Install a downloaded package (only when `current_upgrade_state` is `download_completed`, zte_api.py:2151-2157) | `{"moduleName": "zte_web"}` | `result` | **No** | Via start button |
 
-Write actions are executed under `_request_lock` (zte_api.py:2033, 2128). Every write returns `False` on failure and the entity raises `HomeAssistantError` (switch.py:246, 255; button.py:170-172).
+Write actions are executed under `_request_lock` (zte_api.py:2033, 2128). A failed write returns `False`. Switches raise `HomeAssistantError` (switch.py:246, 255). Action buttons only log a WARNING and do not raise (button.py:170-172). Firmware methods raise `ValueError` when the router state or API mode does not allow the action (zte_api.py:2186, 2196, 2202, 2205).
 
 ### 3.6 GoForm endpoints (fallback only)
 
@@ -474,11 +479,11 @@ Confidence: **High**, **Medium** or **Low**, as defined in Section 0.
 | ID | Finding | Confidence | Evidence and remarks |
 | --- | --- | --- | --- |
 | RE-1 | UBUS login is `web_login_info` (salt), then `web_login` with `SHA256_HEX_UPPER(SHA256_HEX_UPPER(password) + salt)`, then the session is `ubus_rpc_session` | High | `[DOC]` ARCHITECTURE "Root-cause status" items 2, 4, 6 (live probes); `[CODE]` zte_api.py:764-826; `[TEST]` test_login.py:78-100 |
-| RE-2 | `Z-Mode` decides whether a call is authenticated (`1`) or not (`0`). Login and some reads need `0`. | High | `[CODE]` zte_api.py:1507-1514, 1545-1546; `[DOC]` WebUI behavior referenced in code comments |
+| RE-2 | `Z-Mode` decides whether a call is authenticated (`1`) or not (`0`). Login and some reads need `0`. | High | `[CODE]` zte_api.py:1507-1514; `[DOC]` WebUI behavior referenced in code comments |
 | RE-3 | SMS reads require `Z-Mode 0` on this firmware | High (for G5TS) | `[CODE]` zte_api.py:2545-2551 comment "SMS reads need Z-Mode=0 on this firmware" |
 | RE-4 | `Z-Tag` is the method name, or the UCI config name for `uci.get` | Medium | `[CODE]` zte_api.py:1519-1526 comment "WebUI sets Z-Tag" |
 | RE-5 | The SMS encryption profile depends on the model identity: `aes_gcm` for G51F and MC7510, otherwise plain. Detection after login may also set the profile from the inbox. | Medium | `[CODE]` zte_api.py:466-481, 483-507, 545-566; `[TEST]` test_sms.py:58-76, 129-145 (synthetic G51F fixtures). No G51F hardware in the repository. |
-| RE-6 | **Status 6 on optional `uci.get` calls.** On the live G5TS the three `uci.get` calls for the Wi-Fi sections and the common config returned ubus status 6 inside a batch. The meaning of status 6 is **not documented** in the repository, neither "path missing" nor "access denied" is established. | Low for meaning. High for the classification defect (code). Medium for the observation (single live log in #34, not in a test fixture). | `[ISSUE #34]`; `[CODE]` zte_api.py:1875-1928; `[TEST]` test_batch_logging.py:44-55 (status 4 only). **Lücke**: the meaning of status 6 is (unbelegt). |
+| RE-6 | **Status 6 on optional `uci.get` calls.** On the live G5TS the three `uci.get` calls for the Wi-Fi sections and the common config returned ubus status 6 inside a batch. The meaning of status 6 is **not documented** in the repository, neither "path missing" nor "access denied" is established. | Low for meaning. High for the classification defect (code). Medium for the observation (single live log in #34, not in a test fixture). | `[ISSUE #34]`; `[CODE]` zte_api.py:1875-1928; `[TEST]` test_batch_logging.py:44-55 (status 4 only). **Lücke**: the meaning of status 6 is (unbelegt). PR #35 (open) adds status 6 for the three `uci.get` calls only. |
 | RE-7 | On the G5TS, five optional UBUS reads returned errors without an error code: four `uci.get` calls (wireless and GNSS sections, and the common config) and `zwrt_led.get_ODU_switch_state`. Support on this firmware is unresolved. | Medium | `[DOC]` ARCHITECTURE "Root-cause status" item 9 (historic probe 2026-11-03) |
 | RE-8 | The memory field is misspelled `avaliable` on the router. The integration reads it and falls back to `available`. | Medium | `[CODE]` sensor.py:374-391 comment and code; `[TEST]` test_router_features.py:124-148 |
 | RE-9 | CPU usage comes from the `cpuinfo` entry named `all` (`usage`, or `100 - idle`). Fallback to other fields. | Medium | `[CODE]` sensor.py:436-470; `[TEST]` test_sensor_coverage.py:212 |
@@ -665,10 +670,10 @@ Severity: **High**, **Medium**, **Low**. Confidence: as in Section 0.
 
 | ID | Finding | Severity | Confidence | Evidence | Priority |
 | --- | --- | --- | --- | --- | --- |
-| S-1 | **Login hang after TCP reset.** During login (`_auth_lock` held), a 104 on any login call makes the same task call `_async_ensure_logged_in(force=True)`, which waits for `_auth_lock` again. The task never returns. Polls and writes then wait on `_request_lock`. | High (availability) | High (code and reproduction with a mocked transport [RUN]: login did not return within 3 s) | zte_api.py:260 (lock definition), 1427-1449 (`_async_ensure_logged_in`), 1556-1562 (104 handler), 2050, 2891 (writes), 828-918 (encryption setup inside login) | P1 |
+| S-1 | **Login hang after TCP reset (issue #37).** During login (`_auth_lock` held), a 104 on any login call makes the same task call `_async_ensure_logged_in(force=True)`, which waits for `_auth_lock` again. The task never returns. Polls and writes then wait on `_request_lock`. | High (availability) | High (code; probe script with mocked transport [RUN], not a device test: login did not return within 3 s) | zte_api.py:260 (lock definition), 1427-1449 (`_async_ensure_logged_in`), 1556-1562 (104 handler), 2050, 2891 (writes), 828-918 (encryption setup inside login) | P1 |
 | S-2 | **Password in two places.** Reconfigure writes the password to `data` and also to `options` when supplied. The options flow writes it to `options`. Reauth removes it from `options`. The config entry therefore can hold the password twice, in plain text in Home Assistant storage. | Medium | High | config_flow.py:359-363 (reconfigure), 467-468 (options), 286-293 (reauth) | P2 |
-| S-3 | **Write actions replayed after reset 104.** `_async_execute_ubus_action_locked` uses the default `retry_on_connreset_104=True`. The restart button can reboot twice if the first request reached the router. SMS and firmware writes are explicitly excluded. | Medium | High (code), reproduced [RUN]: `device_reboot` sent 2 times | zte_api.py:2050; 1556-1582; contrast 2169, 2891 | P1 |
-| S-4 | **Transport failure during `web_login` reported as authentication failure.** Any failed `web_login` result, including timeouts and connection errors, is raised as `ZteAuthError`. This shows `invalid_auth` in the config flow and starts the reauth flow when it happens during a poll. | Medium (user-visible false reauth) | High (code), reproduced [RUN]: timeout gives `ZteAuthError` | zte_api.py:811-814; config_flow.py:129-131; `__init__.py:149-151`. No test covers a transport error at this step (test_login.py:119-130 covers only the error-without-kind case). | P1 |
+| S-3 | **Write actions replayed after reset 104 (issue #39).** `_async_execute_ubus_action_locked` uses the default `retry_on_connreset_104=True`. The restart button can reboot twice if the first request reached the router. SMS and firmware writes are explicitly excluded. | Medium | High (code); probe script with mocked transport [RUN]: `device_reboot` sent 2 times, not a device test | zte_api.py:2050; 1556-1582; contrast 2169, 2891 | P1 |
+| S-4 | **Transport failure during `web_login` reported as authentication failure (issue #38).** Any failed `web_login` result, including timeouts and connection errors, is raised as `ZteAuthError`. This shows `invalid_auth` in the config flow and starts the reauth flow when it happens during a poll. | Medium (user-visible false reauth) | High (code); probe script with mocked transport [RUN]: timeout gives `ZteAuthError`, not a device test | zte_api.py:811-814; config_flow.py:129-131; `__init__.py:149-151`. No test covers a transport error at this step (test_login.py:119-130 covers only the error-without-kind case). | P1 |
 | S-5 | **HTTP exposes derived credentials.** With the HTTP opt-in, the salted hash and the session token are sent in clear, and can be replayed by a network observer. | High when HTTP is used | High (protocol property, README warns) | zte_api.py:801-814, 1497; README "Requirements" | Documentation and UI (P2) |
 | S-6 | Optional-call logs include config and section names. These are not secret. | Low | High | zte_api.py:1961 | None |
 | S-7 | Password hashing uses fast SHA-256 without per-user key stretching. The protocol is fixed by the router; the integration cannot change it. | Low (protocol constraint) | High | zte_api.py:341-345; `[DOC]` ARCHITECTURE "External protocol comparison" | None (accepted) |
@@ -732,7 +737,7 @@ Run in a temporary virtual environment outside the repository, on the worktree o
 | Ruff format | `ruff format --check .` | 60 files already formatted |
 | Mypy strict | `mypy --config-file pyproject.toml custom_components/zte_5g_router` | Success, no issues in 15 source files |
 | Per-module coverage | Module table from coverage | 14 of 15 modules at 100 %, `zte_api.py` at 99.7 % (1,265 of 1,269 statements) |
-| Probe scenarios | Script outside the repository, mocked transport | S-1, S-3 and S-4 reproduced. See Section 7. |
+| Probe scenarios | Script outside the repository, mocked transport (probe script, not a device test) | S-1, S-3 and S-4 reproduced in the probe. See Section 7. |
 | Not run | HACS validation, hassfest, live Home Assistant, live router, Python 3.12 and 3.13 | Not available in the review environment |
 
 The numbers in the CHANGELOG 2.5.0 entry (677 tests, 619 subtests, 99.86 % coverage, Ruff check and format, Mypy strict) match the run. The coverage is 2,885 of 2,889 statements covered, which is exactly 99.86 %.
@@ -862,10 +867,10 @@ Scale: **A** excellent, **B** good, **C** adequate with defects to fix, **D** we
 
 | # | Expected | Actual | Gap | Priority |
 | --- | --- | --- | --- | --- |
-| G-1 | Login returns or fails within a bounded time after a TCP reset | Hangs forever (S-1) | Re-entrant lock in login path; no timeout | P1 |
-| G-2 | Transport errors are not authentication errors | Timeouts at `web_login` become `ZteAuthError` (S-4) | Error mapping at zte_api.py:811-814 | P1 |
-| G-3 | Write requests are not replayed after ambiguous failures | Action writes are replayed after 104 (S-3) | Default retry flag on action path | P1 |
-| G-4 | Optional-call classification is complete for known statuses | Status 6 is a WARNING on every poll (#34) | Allowlist is incomplete and global | P1 |
+| G-1 | Login returns or fails within a bounded time after a TCP reset | Hangs forever (S-1, #37) | Re-entrant lock in login path; no timeout | P1 |
+| G-2 | Transport errors are not authentication errors | Timeouts at `web_login` become `ZteAuthError` (S-4, #38) | Error mapping at zte_api.py:811-814 | P1 |
+| G-3 | Write requests are not replayed after ambiguous failures | Action writes are replayed after 104 (S-3, #39) | Default retry flag on action path | P1 |
+| G-4 | Optional-call classification is complete for known statuses | Status 6 is a WARNING on every poll (#34). PR #35 (open) covers only the three `uci.get` calls | Allowlist is incomplete and global | P1 |
 | G-5 | The meaning of ubus status codes is documented | No table in repository | Documentation (Lücke) | P2 |
 | G-6 | Password stored once | Stored in `data` and `options` (S-2) | Options and reconfigure write paths | P2 |
 | G-7 | Recorder exposure of SMS and coordinates is documented or avoided | Not documented, GNSS in state (S-8) | Documentation, optional redaction | P2 |
@@ -883,16 +888,16 @@ Scale: **A** excellent, **B** good, **C** adequate with defects to fix, **D** we
 
 ### 14.1 Summary
 
-The integration is well structured for a community project. Its quality gates (lint, format, strict typing, 677 tests, 99.86 % coverage, HACS and hassfest workflows) are above average, and the documentation is honest about limits. The review found **three P1 defects in the login and write paths** that are reproducible with a mocked transport, and **one open bug (#34)**. None of them is covered by tests. The overall grade is **C**. The grade rises to **B** with the P1 fixes and regression tests.
+The integration is well structured for a community project. Its quality gates (lint, format, strict typing, 677 tests, 99.86 % coverage, HACS and hassfest workflows) are above average, and the documentation is honest about limits. The review found **three P1 defects in the login and write paths** that can be reproduced with a probe script and a mocked transport (not device tests), and **one open bug (#34, with PR #35 open)**. None of them is covered by tests. The overall grade is **C**. The grade rises to **B** with the P1 fixes and regression tests.
 
 ### 14.2 Findings with priority
 
 | ID | Priority | Finding | Fix direction | Regression test |
 | --- | --- | --- | --- | --- |
-| S-1 | P1 | Login re-enters `_auth_lock` after a 104 and hangs | Do not force re-login from inside the login. For 104 during login, raise a transport error or retry the login once outside the lock. Add a timeout around the login. | Mock reset on `web_login_info` and `web_login`. Assert the login raises a transport error within a bound. |
-| S-3 | P1 | Action writes are replayed after 104 | Pass `retry_on_connreset_104=False` on the action path, as the firmware and SMS paths do. Report the outcome as unclear. | Mock reset on `device_reboot`. Assert the call is sent once. |
-| S-4 | P1 | Transport error at `web_login` becomes `ZteAuthError` | Raise a transport error (not `ZteAuthError`) when `web_login` fails with `kind: transport`, or with no router error code. Keep `ZteAuthError` for router rejection only. | Timeout at `web_login` raises a non-auth error. Router rejection still raises `ZteAuthError`. |
-| #34 | P1 | Status 6 on optional `uci.get` is a WARNING every poll | Keep the allowlist but scope it per key, or move optional status to a per-call flag as in `ha-zte-ng-router`. Do not allow status 6 globally. Probe the meaning of status 6 before adding it to a key list. | Status 6 for `wireless/main_2g` is INFO once. Status 6 for an unlisted key stays WARNING. (As requested in the issue.) |
+| S-1 (#37) | P1 | Login re-enters `_auth_lock` after a 104 and hangs | Do not force re-login from inside the login. For 104 during login, raise a transport error or retry the login once outside the lock. Add a timeout around the login. | Mock reset on `web_login_info` and `web_login`. Assert the login raises a transport error within a bound. |
+| S-3 (#39) | P1 | Action writes are replayed after 104 | Pass `retry_on_connreset_104=False` on the action path, as the firmware and SMS paths do. Report the outcome as unclear. | Mock reset on `device_reboot`. Assert the call is sent once. |
+| S-4 (#38) | P1 | Transport error at `web_login` becomes `ZteAuthError` | Raise a transport error (not `ZteAuthError`) when `web_login` fails with `kind: transport`, or with no router error code. Keep `ZteAuthError` for router rejection only. | Timeout at `web_login` raises a non-auth error. Router rejection still raises `ZteAuthError`. |
+| #34 (PR #35 open) | P1 | Status 6 on optional `uci.get` is a WARNING every poll. PR #35 covers only the three `uci.get` calls; `zwrt_led.get_ODU_switch_state` stays WARNING for status 6 | Keep the allowlist but scope it per key, or move optional status to a per-call flag as in `ha-zte-ng-router`. Do not allow status 6 globally. Probe the meaning of status 6 before adding it to a key list. | Status 6 for `wireless/main_2g` is INFO once. Status 6 for an unlisted key stays WARNING. (As requested in the issue.) |
 | S-2 | P2 | Password in `data` and `options` | Store the password only in `data`. Remove the password from `options` when saving options or reconfigure. Migrate existing entries. | Options and reconfigure do not write `CONF_PASSWORD` to options. |
 | S-8 | P2 | Recorder exposure and GNSS state | Document the recorder behavior and the event payload. Consider making GNSS coordinates attributes-free or optional. | Documentation. Optional test that GNSS sensors are diagnostic. |
 | G-13 | P2 | Model list `MC8830` | Confirm or remove. Keep the README list and the identity rule consistent. | Test in test_translation_completeness.py covers model list in both places. |
@@ -908,10 +913,10 @@ The integration is well structured for a community project. Its quality gates (l
 
 **Phase 1 (P1), before the next stable release.**
 
-1. Fix S-1 (re-entrant login lock and missing bound) and add a regression test with mocked reset.
-2. Fix S-3 (no replay of writes after 104) and add a test for each write action type.
-3. Fix S-4 (transport error at login is not an auth error) and add tests for timeout and reset.
-4. Fix #34 as described in the issue, plus a per-key test. Probe status 6 on the router with the existing `tools/` (read-only) before deciding the classification. Keep the meaning marked as (unbelegt) until verified.
+1. Fix S-1 (re-entrant login lock and missing bound, issue #37) and add a regression test with mocked reset.
+2. Fix S-3 (no replay of writes after 104, issue #39) and add a test for each write action type.
+3. Fix S-4 (transport error at login is not an auth error, issue #38) and add tests for timeout and reset.
+4. Fix #34 as described in the issue, plus a per-key test. PR #35 (open) covers only the three `uci.get` calls; the status 6 classification of other keys remains open. Probe status 6 on the router with the existing `tools/` (read-only) before deciding the classification. Keep the meaning marked as (unbelegt) until verified.
 5. Run the full gate: Ruff, format check, Mypy strict, test suite with coverage floors, Python 3.12 and 3.13.
 
 **Phase 2 (P2), next minor release.**
@@ -936,7 +941,7 @@ The integration is usable and well tested for its purpose. It is **not yet robus
 
 ## 15. Open questions (unbelegt)
 
-1. **Meaning of ubus status codes** other than 0, and specifically status 6 (RE-6, #34). The repository has no table.
+1. **Meaning of ubus status codes** other than 0, and specifically status 6 (RE-6, #34, PR #35). The repository has no table.
 2. **Session expiry duration** and behavior after a router restart (ARCHITECTURE "not verified").
 3. **Model `MC8830`.** It appears in the identity rule (zte_api.py:478) and in test fixtures, not in the README. Whether it is a real model is (unbelegt).
 4. **Models MC801A, MC888, MC889** have no identity rule in code and no test fixture for their SMS profile. Their behavior is (unbelegt).
@@ -958,7 +963,7 @@ The integration is usable and well tested for its purpose. It is **not yet robus
 | Probe | Script outside the repository, mocked transport | S-1, S-3, S-4, #34 classification |
 | Documentation | `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `quality_scale.yaml`, `instructions/*.md` | Compatibility, design, history, self-audit |
 | CI and release | `.github/workflows/ci.yml`, `validate.yaml`, `hassfest.yml`, `release-zip.yml`, `dependabot.yml`, `pyproject.toml`, `requirements_test.txt` | Gates and dependencies |
-| Issues | `Ebenhoeh80/zte-G5TS`, all states: 1 issue, #34 (open). No closed issues exist. | RE-6, G-4 |
+| Issues and PRs | `Ebenhoeh80/zte-G5TS`, checked 2026-12-03: issues #34, #37 (S-1), #38 (S-4), #39 (S-3) open; PR #35 open (status 6, three `uci.get` calls only) | RE-6, G-4, S-1, S-3, S-4 |
 | Git history | `git log` of `origin/main` | Lessons learned |
 | Comparison | `C:\Users\ebenh\OneDrive\Coding\ha-zte-ng-router`, commit `8d64d3a` (read only) | Section 2.7 |
 
