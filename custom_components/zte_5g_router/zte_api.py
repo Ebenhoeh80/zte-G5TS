@@ -771,10 +771,12 @@ class ZteRouterApi:
             "method": "web_login_info",
             "params": {},
         }
+        # Runs under _auth_lock: a 104 retry would wait for the same lock (#37).
         salt_res = await self.async_call_ubus(
             salt_req,
             session_id="0" * 32,
             retry_on_access_denied=False,
+            retry_on_connreset_104=False,
         )
 
         if not salt_res.get("success"):
@@ -807,6 +809,7 @@ class ZteRouterApi:
             login_req,
             session_id="0" * 32,
             retry_on_access_denied=False,
+            retry_on_connreset_104=False,
         )
         if not login_res.get("success"):
             raise ZteAuthError(
@@ -849,6 +852,7 @@ class ZteRouterApi:
                 },
                 z_mode_override="0",
                 retry_on_access_denied=False,
+                retry_on_connreset_104=False,
             )
             crt_data = crt_res.get("data") or {}
             crt = str(crt_data.get("result") or crt_data.get("crt") or "").strip()
@@ -897,6 +901,7 @@ class ZteRouterApi:
                     "params": {"web_enstr": web_enstr},
                 },
                 retry_on_access_denied=False,
+                retry_on_connreset_104=False,
             )
             set_data = set_res.get("data")
             set_result = (
