@@ -812,9 +812,12 @@ class ZteRouterApi:
             retry_on_connreset_104=False,
         )
         if not login_res.get("success"):
-            raise ZteAuthError(
-                f"UBUS web_login failed: {self._describe_rpc_failure(login_res.get('error'))}"
-            )
+            error = login_res.get("error")
+            if isinstance(error, dict) and error.get("kind") == "transport":
+                raise ConnectionError(
+                    f"UBUS web_login transport failed: {self._describe_rpc_failure(error)}"
+                )
+            raise ZteAuthError(f"UBUS web_login failed: {self._describe_rpc_failure(error)}")
         d = login_res.get("data")
         sid = d.get("ubus_rpc_session") if isinstance(d, dict) else None
         if not isinstance(sid, str) or not sid:

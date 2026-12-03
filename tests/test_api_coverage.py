@@ -875,17 +875,27 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_connreset_during_login_does_not_wait_on_auth_lock(self):
         salt_response = FakeResponse(payload=[{"id": 1, "result": [0, {"zte_web_sault": "salt"}]}])
-        for responses in (
-            [ConnectionResetError(104, "reset")],
-            [salt_response, ConnectionResetError(104, "reset")],
+        for responses, expected_error in (
+            ([ConnectionResetError(104, "reset")], RuntimeError),
+            ([salt_response, ConnectionResetError(104, "reset")], ConnectionError),
         ):
             with self.subTest(attempts=len(responses)):
                 router = make_router()
                 router._session.post.side_effect = responses
-                with self.assertRaises(RuntimeError):
+                with self.assertRaises(expected_error):
                     await asyncio.wait_for(router._async_ensure_logged_in(force=True), timeout=2)
                 self.assertEqual(router._session.post.call_count, len(responses))
                 self.assertFalse(router._logged_in)
+
+    async def test_web_login_transport_timeout_is_not_an_auth_error(self):
+        router = make_router()
+        router._session.post.side_effect = [
+            FakeResponse(payload=[{"id": 1, "result": [0, {"zte_web_sault": "salt"}]}]),
+            TimeoutError(),
+        ]
+        with self.assertRaises(ConnectionError):
+            await router._async_ubus_login()
+        self.assertFalse(router._logged_in)
 
     async def test_async_login_success_and_fallback_branches(self):
         router = logged_in_router()
