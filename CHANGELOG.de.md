@@ -9,6 +9,8 @@ dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-03
+
 ### Hinzugefügt
 - CI-Job `Frontend build` (`npm ci`, `npm run build`, `npm audit --audit-level=high`). Die fünf offenen npm-Major-PRs waren nur deshalb CI-grün, weil kein Workflow das Dashboard baute; lokale Verifizierung zeigte drei `npm ci`-ERESOLVE-Konflikte, einen TypeScript-7-`tsc`-Fehler und einen Tailwind-4-PostCSS-Fehler. Diese PRs bleiben offen, bis das Build-Gate durchläuft.
 - Test für ein einfaches `OSError` mit `errno = 104`, das nach der Konstruktion zugewiesen wird. `OSError(104, ...)` wird unter Linux auf `ConnectionResetError` abgebildet, wodurch Zeile 359 plattformabhängig war (CI 99.83 %, Windows 99.86 %). Die Abdeckung beträgt nun auf beiden Plattformen 99.86 %.
@@ -19,12 +21,23 @@ dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dashboard-Übersetzungen: Hardcodierte deutsche Meldungen in Einstellungen, Cell Lock, Diagnose und SMS verwenden jetzt die bestehenden `translations.ts`-Wörterbücher. Die Modusanzeige ist ausdrücklich als nur demonstrativ gekennzeichnet, da `src/` nie eine Verbindung zu einem echten Router herstellt.
 - Architektur- und README-Dokumentation aktualisiert: CI-Frontend-Gate, Live-Installationsergebnis aus v2.5.0, funktionierende Inhaltsverzeichnisanker, GitHub-Sponsors-Badge in beiden README-Köpfen und eine ehrliche Formulierung zur Quality Scale im Dashboard. `.gitignore` deckt nun Release-ZIPs und Coverage-Berichte ab.
 
+### Behoben
+- Optionaler `uci`-Status 6 (#34, PR #35): Die drei optionalen `uci.get`-Aufrufe (`zwrt_common_info`/`common_config`, `wireless/main_2g` und `main_5g`) protokollierten bei jedem Poll eine WARNUNG. Status 6 wird nun nur für genau diese Aufrufe akzeptiert und als INFO protokolliert; alle anderen Status behalten ihr bisheriges Verhalten. Die Bedeutung von Status 6 ist in diesem Repo nicht dokumentiert.
+- Login-Hänger nach Verbindungsreset (#37, PR #40): Die Login-Sequenz läuft unter `_auth_lock`. Ein Retry nach errno 104 bei ihren ubus-Aufrufen betrat `_async_ensure_logged_in` erneut, das auf dieselbe Sperre wartet; die Coroutine blockierte unbegrenzt. Login-Aufrufe überspringen den 104-Retry nun und liefern fehlerhaften Transport zurück.
+- Fehlerklassifizierung von `web_login` (#38, PR #41): Transportfehler wie Timeouts konnten als Authentifizierungsfehler gemeldet werden und ein Reauth auslösen. Nur Ablehnungen durch den Router lösen `ZteAuthError` aus; Transportfehler lösen `ConnectionError` aus, sodass der Coordinator es erneut versucht.
+- Schreibaktionen nach Verbindungsreset erneut gesendet (#39, PR #42): Neustart, LED, WLAN, Mobildaten und Cell Lock wurden nach einem Re-Login wegen errno 104 erneut gesendet. Schreibaktionen überspringen den Retry nun; Lesevorgänge behalten ihn.
+- Die Fixes sind durch gemockte Tests abgedeckt. Das Verhalten an einem echten Router wurde für diese vier Änderungen nicht geprüft.
+
+### Dokumentation
+- Referenzspezifikation der Integration ergänzt (PR #36): Architektur, UBUS-/GoForm-API, Reverse-Engineering-Befunde mit Konfidenzstufen, Entitätszuordnung, Home-Assistant-Konformität, Sicherheit, Tests und eine Qualitätsbewertung. Englisch primär, deutsche Spiegelung. Nur Dokumentation.
+- Referenzspezifikation an die zusammengeführten Fixes angepasst (PR #43): API-Abschnitt, Zuordnung der Re-Login-Fehler und Verweise auf die Status-6-Tests aktualisiert.
+
 ### Sicherheit
 - Stats Dashboard (nicht Teil der Home-Assistant-Integration): `vite` 5.4 auf 6.4.6 und `@vitejs/plugin-react` auf 4.7 aktualisiert. Damit werden acht offene Dependabot-Warnungen geschlossen (Path Traversal und `server.fs`-Bypässe, `launch-editor`-Probleme; eine davon hoch). `npm audit` meldet 0 Schwachstellen, `tsc && vite build` besteht. Vite 5 erhält keine Patches mehr, daher war das Major-Update erforderlich. Eine `package-lock.json` wird hinzugefügt, damit Installationen und Dependabot reproduzierbar sind.
 - `hassfest.yml` beschränkt den `GITHUB_TOKEN` auf `contents: read`.
 
 ### Tests
-- 677 Tests plus 619 Subtests, 99.86 % Gesamt-Coverage unter Windows und Linux, Ruff, Full-Strict-Mypy und `tsc && vite build` grün. Kein neues Release: `custom_components/` hat sich seit v2.5.0 nur in einem Docstring geändert, daher würden HACS-Nutzer eine leere Version erhalten.
+- 682 Tests plus 621 Subtests bestanden, Ruff check und format, Full-Strict-Mypy grün. Veröffentlicht als 2.5.1, weil die Fixes oben `custom_components/` ändern, sodass HACS-Nutzer eine neue Version erhalten.
 
 ## [2.5.0] - 2026-11-24
 
