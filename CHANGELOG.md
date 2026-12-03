@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-03
+
 ### Added
 - CI job `Frontend build` (`npm ci`, `npm run build`, `npm audit --audit-level=high`). The five open major npm PRs were CI-green only because no workflow built the dashboard; local verification showed three `npm ci` ERESOLVE conflicts, a TypeScript 7 `tsc` error and a Tailwind 4 PostCSS error. Those PRs stay open until the build gate passes.
 - Test for a plain `OSError` with `errno = 104` assigned after construction. `OSError(104, ...)` is mapped to `ConnectionResetError` on Linux, which made line 359 platform-dependent (CI 99.83 %, Windows 99.86 %). Coverage is now 99.86 % on both platforms.
@@ -19,12 +21,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard translations: hard-coded German messages in Settings, Cell Lock, Diagnostics and SMS now use the existing `translations.ts` dictionaries. The mode indicator is explicitly labelled as demo-only because `src/` never connects to a real router.
 - Architecture and README documentation updated: CI frontend gate, live-installation result from v2.5.0, working table-of-contents anchors, GitHub Sponsors badge in both README headers and an honest quality-scale wording in the dashboard. `.gitignore` now covers release zips and coverage reports.
 
+### Fixed
+- Optional `uci` status 6 (#34, PR #35): the three optional `uci.get` calls (`zwrt_common_info`/`common_config`, `wireless/main_2g` and `main_5g`) logged a WARNING on every poll. Status 6 is now accepted only for these exact calls and logged as INFO; all other statuses keep their previous behaviour. The meaning of status 6 is not documented in this repo.
+- Login hang after a connection reset (#37, PR #40): the login sequence runs under `_auth_lock`. An errno 104 retry on its ubus calls re-entered `_async_ensure_logged_in`, which waits for the same lock, so the coroutine blocked indefinitely. Login calls now skip the 104 retry and return a transport error.
+- `web_login` error classification (#38, PR #41): transport failures such as timeouts could be reported as authentication failures and start reauth. Only router rejections raise `ZteAuthError`; transport failures raise `ConnectionError`, so the coordinator retries instead.
+- Write actions replayed after a connection reset (#39, PR #42): restart, LED, Wi-Fi, mobile data and cell lock were re-sent after an errno 104 re-login. Writes now skip the retry; reads keep it.
+- The fixes are covered by mocked tests. Behaviour on a real router has not been tested for these four changes.
+
+### Documentation
+- Reference specification of the integration added (PR #36): architecture, UBUS/GoForm API, reverse-engineering findings with confidence levels, entity mapping, Home Assistant compliance, security, tests and a quality rating. English primary, German mirror. Documentation only.
+- Reference specification aligned with the merged fixes (PR #43): API section, re-login error mapping and status 6 test references updated.
+
 ### Security
 - Stats dashboard (not part of the Home Assistant integration): `vite` 5.4 to 6.4.6 and `@vitejs/plugin-react` to 4.7. Closes eight open Dependabot alerts (path traversal and `server.fs` bypasses, `launch-editor` issues; one high). `npm audit` reports 0 vulnerabilities, `tsc && vite build` passes. Vite 5 no longer receives patches, so the major update was required. A `package-lock.json` is added so that installs and Dependabot are reproducible.
 - `hassfest.yml` limits the `GITHUB_TOKEN` to `contents: read`.
 
 ### Tests
-- 677 tests plus 619 subtests, 99.86 % total coverage on Windows and Linux, Ruff, Full-Strict-Mypy and `tsc && vite build` green. No new release: `custom_components/` changed only in a docstring since v2.5.0, so HACS users would receive an empty version.
+- 682 tests plus 621 subtests passing, Ruff check and format, Full-Strict-Mypy green. Released as 2.5.1 because the fixes above change `custom_components/`, so HACS users receive a new version.
 
 ## [2.5.0] - 2026-11-24
 
