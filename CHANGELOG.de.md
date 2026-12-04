@@ -9,6 +9,12 @@ dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-12-04
+
+### Geändert
+- Abhängigkeiten: `lucide-react` 1.84.0, `postcss` 8.5.34 und `vite` 8.4.0 (Dependabot #33).
+- Dokumentation: doppelten Support-Abschnitt am Ende von `README.md` und `README.de.md` entfernt; jede Sprache hat jetzt einen Sponsor-Block.
+
 ## [2.5.1] - 2026-12-03
 
 ### Hinzugefügt
