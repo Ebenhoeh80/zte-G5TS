@@ -9,6 +9,9 @@ dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Dokumentation
+- Sprachleiste, Sponsoring-Block und Anker in `README.md`, `README.de.md`, `README.fr.md` und `README.es.md` angeglichen, die jetzt dieselbe Struktur haben. Französische und spanische README ergänzt; der Sponsoring-Block verwendet reguläre Markdown-Badges statt nicht geschlossenem Inline-HTML.
+
 ## [2.5.2] - 2026-12-04
 
 ### Geändert

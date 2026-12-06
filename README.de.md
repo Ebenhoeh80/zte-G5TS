@@ -16,7 +16,7 @@ unterstützter ZTE-4G- und 5G-Router über deren lokale Web-API.
 Dieses Repository basiert auf dem
 [ursprünglichen Projekt von rosenrot00](https://github.com/rosenrot00/ha-zte-ng-router).
 
-[English](README.md) · [Deutsch](README.de.md)
+[English](README.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md)
 
 ## Inhalt
 
@@ -144,7 +144,7 @@ Umschalten:
 3. Trage Router-URL, Administratorpasswort und Abfrageintervalle ein.
 
 Verwende als URL den HTTPS-Ursprung des Routers, zum Beispiel
-`https://192.168.0.1`. Bei einem selbstsignierten Zertifikat kannst du dessen
+`https://<ROUTER-IP>`. Bei einem selbstsignierten Zertifikat kannst du dessen
 verifizierten SHA-256-Fingerabdruck eintragen (64 Hex-Zeichen; Doppelpunkte
 sind erlaubt). Ohne Fingerabdruck wird die normale Zertifizierungsstellen-
 prüfung verwendet. Deaktiviere die TLS-Prüfung nicht als Behelfslösung.
@@ -297,9 +297,7 @@ Jeder Beitrag, egal wie klein, freut mich riesig. Vielen Dank! 🙏
 
 Sponsoring ist freiwillig und begründet keinen Anspruch auf Support, Funktionen oder Antwortzeiten.
 
-  <img src="https://img.shields.io/badge/%E2%9D%A4%20Auf%20GitHub%20sponsern-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" height="42">
-</a>
-  <img src="https://img.shields.io/badge/%E2%9D%A4%20Spenden%20via%20PayPal-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Spenden via PayPal" height="42">
-</a>
-
 </div>
+
+[![Sponsor auf GitHub](https://img.shields.io/badge/%E2%9D%A4%20Sponsor%20auf%20GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Ebenhoeh80)
+[![Über PayPal spenden](https://img.shields.io/badge/%E2%9D%A4%20Über%20PayPal%20spenden-00457C.svg?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/pool/9p84qTHCFr?sr=wccr)

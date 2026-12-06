@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- Language bar, sponsor block and anchors aligned across `README.md`, `README.de.md`, `README.fr.md` and `README.es.md`, which now share the same structure. Added the French and Spanish READMEs; the sponsor block uses regular Markdown badges instead of unclosed inline HTML.
+
 ## [2.5.2] - 2026-12-04
 
 ### Changed

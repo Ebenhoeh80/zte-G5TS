@@ -16,7 +16,7 @@ A Home Assistant custom integration for monitoring and controlling supported ZTE
 This repository is derived from the
 [original project by rosenrot00](https://github.com/rosenrot00/ha-zte-ng-router).
 
-[English](README.md) · [Deutsch](README.de.md)
+**English** · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md)
 
 ## Contents
 
@@ -136,7 +136,7 @@ between them:
 2. Search for **ZTE 5G Router** and follow the setup form.
 3. Enter the router URL, administrator password, and polling preferences.
 
-Use the router's HTTPS origin, for example `https://192.168.0.1`. For a
+Use the router's HTTPS origin, for example `https://<ROUTER-IP>`. For a
 self-signed certificate, enter its verified SHA-256 fingerprint (64
 hexadecimal characters; colons are accepted). Leave the fingerprint blank to
 use normal certificate-authority validation. Do not disable TLS verification
@@ -284,9 +284,7 @@ Every contribution, however small, is hugely appreciated. Thank you! 🙏
 
 Sponsoring is voluntary and does not buy support, features or response times.
 
-  <img src="https://img.shields.io/badge/%E2%9D%A4%20Sponsor%20on%20GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" height="42">
-</a>
-  <img src="https://img.shields.io/badge/%E2%9D%A4%20Donate%20via%20PayPal-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate via PayPal" height="42">
-</a>
-
 </div>
+
+[![Sponsor on GitHub](https://img.shields.io/badge/%E2%9D%A4%20Sponsor%20on%20GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Ebenhoeh80)
+[![Donate via PayPal](https://img.shields.io/badge/%E2%9D%A4%20Donate-PayPal-00457C.svg?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/pool/9p84qTHCFr?sr=wccr)
