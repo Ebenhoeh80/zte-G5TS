@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 - Language bar, sponsor block and anchors aligned across `README.md`, `README.de.md`, `README.fr.md` and `README.es.md`, which now share the same structure. Added the French and Spanish READMEs; the sponsor block uses regular Markdown badges instead of unclosed inline HTML.
 
+### Changed
+- Dashboard dependencies updated: `lucide-react` 1.84.0 → 1.88.0, `@vitejs/plugin-react` 6.3.0 → 6.3.1, and Vite 8.4.0 → 8.4.2. The integration runtime and manifest version are unchanged.
+
 ## [2.5.2] - 2026-12-04
 
 ### Changed
