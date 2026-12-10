@@ -12,6 +12,9 @@ dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Dokumentation
 - Sprachleiste, Sponsoring-Block und Anker in `README.md`, `README.de.md`, `README.fr.md` und `README.es.md` angeglichen, die jetzt dieselbe Struktur haben. Französische und spanische README ergänzt; der Sponsoring-Block verwendet reguläre Markdown-Badges statt nicht geschlossenem Inline-HTML.
 
+### Geändert
+- Dashboard-Abhängigkeiten aktualisiert: `lucide-react` 1.84.0 → 1.88.0, `@vitejs/plugin-react` 6.3.0 → 6.3.1 und Vite 8.4.0 → 8.4.2. Integrationslaufzeit und Manifest-Version bleiben unverändert.
+
 ## [2.5.2] - 2026-12-04
 
 ### Geändert
