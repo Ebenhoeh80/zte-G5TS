@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a reproducible problem with the ZTE 5G Router integration.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please include only non-sensitive information. Do not post passwords, tokens, serial numbers, or private network identifiers.
+  - type: input
+    id: version
+    attributes:
+      label: Integration version
+      description: Version from HACS or `custom_components/zte_5g_router/manifest.json`.
+      placeholder: "2.5.2"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.x.y"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste redacted logs if available.
+      render: text
+    validations:
+      required: false
